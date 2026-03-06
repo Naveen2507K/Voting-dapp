@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Decentralized Voting System</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/web3/1.7.0/web3.min.js"></script>
+</head>
+<body>
+    <h1>Decentralized Voting System</h1>
+    
+    <div id="status"></div>
+    
+    <hr>
+    
+    <h2>Account Information</h2>
+    <p>Your Account: <span id="userAccount">Not Connected</span></p>
+    <p>Total Votes Cast: <span id="totalVotes">0</span></p>
+    <p>Voting Status: <span id="votingStatus">Loading...</span></p>
+    <p>Your Vote Status: <span id="userVoteStatus">Checking...</span></p>
+    
+    <hr>
+    
+    <div id="adminSection" style="display: none;">
+        <h2>Admin Controls</h2>
+        <input type="text" id="candidateName" placeholder="Enter candidate name">
+        <button onclick="addCandidate()">Add Candidate</button>
+        <br><br>
+        <button onclick="toggleVoting()">Toggle Voting Status</button>
+        <hr>
+    </div>
+    
+    <div id="loading">Loading voting system...</div>
+    
+    <div id="candidatesSection" style="display: none;">
+        <h2>Candidates</h2>
+        <div id="candidatesList"></div>
+    </div>
+
+    <script>
+        let web3;
+        let contract;
+        let userAccount;
+        
+        // Replace this with your deployed contract address
+        const CONTRACT_ADDRESS = '0x1de689804e8973A80206E68E8717A8c17b30E83A';
+        
+        // Contract ABI
+        const CONTRACT_ABI = [
+            {
+                "inputs": [],
+                "stateMutability": "nonpayable",
+                "type": "constructor"
+            },
+            {
+                "anonymous": false,
+                "inputs": [
+                    {"indexed": true, "internalType": "uint256", "name": "candidateId", "type": "uint256"},
+                    {"indexed": false, "internalType": "string", "name": "name", "type": "string"}
+                ],
+                "name": "CandidateAdded",
+                "type": "event"
+            },
+            {
+                "anonymous": false,
+                "inputs": [
+                    {"indexed": true, "internalType": "uint256", "name": "candidateId", "type": "uint256"},
+                    {"indexed": true, "internalType": "address", "name": "voter", "type": "address"}
+                ],
+                "name": "VotedEvent",
+                "type": "event"
+            },
+            {
+                "inputs": [{"internalType": "string", "name": "_name", "type": "string"}],
+                "name": "addCandidate",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+                "name": "candidates",
+                "outputs": [
+                    {"internalType": "uint256", "name": "id", "type": "uint256"},
+                    {"internalType": "string", "name": "name", "type": "string"},
+                    {"internalType": "uint256", "name": "voteCount", "type": "uint256"}
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "candidatesCount",
+                "outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [{"internalType": "address", "name": "_voter", "type": "address"}],
+                "name": "checkIfVoted",
+                "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "getAllCandidates",
+                "outputs": [
+                    {
+                        "components": [
+                            {"internalType": "uint256", "name": "id", "type": "uint256"},
+                            {"internalType": "string", "name": "name", "type": "string"},
+                            {"internalType": "uint256", "name": "voteCount", "type": "uint256"}
+                        ],
+                        "internalType": "struct VotingSystem.Candidate[]",
+                        "name": "",
+                        "type": "tuple[]"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [{"internalType": "uint256", "name": "_candidateId", "type": "uint256"}],
+                "name": "getCandidate",
+                "outputs": [
+                    {"internalType": "uint256", "name": "", "type": "uint256"},
+                    {"internalType": "string", "name": "", "type": "string"},
+                    {"internalType": "uint256", "name": "", "type": "uint256"}
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [{"internalType": "address", "name": "", "type": "address"}],
+                "name": "hasVoted",
+                "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "owner",
+                "outputs": [{"internalType": "address", "name": "", "type": "address"}],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "toggleVoting",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "totalVotes",
+                "outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [{"internalType": "uint256", "name": "_candidateId", "type": "uint256"}],
+                "name": "vote",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "votingActive",
+                "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+                "stateMutability": "view",
+                "type": "function"
+            }
+        ];
+
+        async function init() {
+            try {
+                if (typeof window.ethereum !== 'undefined') {
+                    web3 = new Web3(window.ethereum);
+                    await window.ethereum.request({ method: 'eth_requestAccounts' });
+                    
+                    const accounts = await web3.eth.getAccounts();
+                    userAccount = accounts[0];
+                    
+                    document.getElementById('userAccount').textContent = userAccount;
+                    
+                    contract = new web3.eth.Contract(CONTRACT_ABI, CONTRACT_ADDRESS);
+                    
+                    await loadVotingData();
+                    showStatus('Connected successfully!');
+                    
+                    document.getElementById('loading').style.display = 'none';
+                    document.getElementById('candidatesSection').style.display = 'block';
+                    
+                } else {
+                    showStatus('Please install MetaMask to use this application!');
+                }
+            } catch (error) {
+                console.error('Initialization error:', error);
+                showStatus('Error: ' + error.message);
+            }
+        }
+
+        async function loadVotingData() {
+            try {
+                const totalVotes = await contract.methods.totalVotes().call();
+                document.getElementById('totalVotes').textContent = totalVotes;
+                
+                const votingActive = await contract.methods.votingActive().call();
+                document.getElementById('votingStatus').textContent = 
+                    votingActive ? 'Active' : 'Closed';
+                
+                const hasVoted = await contract.methods.hasVoted(userAccount).call();
+                document.getElementById('userVoteStatus').textContent = 
+                    hasVoted ? 'Already Voted' : 'Not Voted Yet';
+                
+                const owner = await contract.methods.owner().call();
+                if (owner.toLowerCase() === userAccount.toLowerCase()) {
+                    document.getElementById('adminSection').style.display = 'block';
+                }
+                
+                await loadCandidates();
+            } catch (error) {
+                console.error('Error loading data:', error);
+                showStatus('Error loading voting data: ' + error.message);
+            }
+        }
+
+        async function loadCandidates() {
+            try {
+                const candidates = await contract.methods.getAllCandidates().call();
+                const candidatesList = document.getElementById('candidatesList');
+                candidatesList.innerHTML = '';
+                
+                const hasVoted = await contract.methods.hasVoted(userAccount).call();
+                
+                candidates.forEach(candidate => {
+                    const div = document.createElement('div');
+                    div.innerHTML = `
+                        <hr>
+                        <h3>${candidate.name}</h3>
+                        <p>Votes: ${candidate.voteCount}</p>
+                        ${hasVoted 
+                            ? '<p><strong>You already voted</strong></p>' 
+                            : `<button onclick="vote(${candidate.id})">Vote for ${candidate.name}</button>`
+                        }
+                    `;
+                    candidatesList.appendChild(div);
+                });
+            } catch (error) {
+                console.error('Error loading candidates:', error);
+            }
+        }
+
+        async function addCandidate() {
+            const name = document.getElementById('candidateName').value;
+            if (!name) {
+                showStatus('Please enter a candidate name');
+                return;
+            }
+            
+            try {
+                showStatus('Adding candidate...');
+                await contract.methods.addCandidate(name).send({ from: userAccount });
+                document.getElementById('candidateName').value = '';
+                showStatus('Candidate added successfully!');
+                await loadVotingData();
+            } catch (error) {
+                console.error('Error adding candidate:', error);
+                showStatus('Error: ' + error.message);
+            }
+        }
+
+        async function vote(candidateId) {
+            try {
+                showStatus('Submitting your vote...');
+                await contract.methods.vote(candidateId).send({ from: userAccount });
+                showStatus('Vote cast successfully!');
+                await loadVotingData();
+            } catch (error) {
+                console.error('Error voting:', error);
+                showStatus('Error: ' + error.message);
+            }
+        }
+
+        async function toggleVoting() {
+            try {
+                showStatus('Toggling voting status...');
+                await contract.methods.toggleVoting().send({ from: userAccount });
+                showStatus('Voting status toggled successfully!');
+                await loadVotingData();
+            } catch (error) {
+                console.error('Error toggling voting:', error);
+                showStatus('Error: ' + error.message);
+            }
+        }
+
+        function showStatus(message) {
+            const statusDiv = document.getElementById('status');
+            statusDiv.textContent = message;
+            
+            setTimeout(() => {
+                statusDiv.textContent = '';
+            }, 5000);
+        }
+
+        window.ethereum?.on('accountsChanged', (accounts) => {
+            location.reload();
+        });
+
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
